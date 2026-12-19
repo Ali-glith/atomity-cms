@@ -170,6 +170,40 @@ it("keeps the draft editable after failure and saves the revised text on retry",
   expect(toast.success).toHaveBeenCalledTimes(1);
 });
 
+it("rechecks unchanged and over-limit alt text after a pending save fails", async () => {
+  const { altText, save, getByRole, queryByRole } = await openImageDetails();
+  const pending = Promise.withResolvers<Media>();
+  vi.mocked(updateMediaAlt).mockReturnValueOnce(pending.promise);
+  fireEvent.change(altText, { target: { value: "Draft" } });
+  fireEvent.click(save);
+  expect(altText).toHaveProperty("readOnly", true);
+  expect(save).toHaveProperty("disabled", true);
+
+  await act(async () => pending.reject(new Error("Save failed")));
+  expect(altText).toHaveProperty("readOnly", false);
+  expect(save).toHaveProperty("disabled", false);
+
+  fireEvent.change(altText, { target: { value: existingImage.altText } });
+  expect(save).toHaveProperty("disabled", true);
+  fireEvent.click(save);
+
+  const limit = "a".repeat(300);
+  fireEvent.change(altText, { target: { value: limit + " " } });
+  expect(getByRole("alert").textContent).toBe("Alt text must be at most 300 characters.");
+  expect(altText.getAttribute("aria-invalid")).toBe("true");
+  expect(save).toHaveProperty("disabled", true);
+  fireEvent.click(save);
+  expect(updateMediaAlt).toHaveBeenCalledExactlyOnceWith(existingImage.id, "Draft");
+
+  fireEvent.change(altText, { target: { value: limit } });
+  expect(queryByRole("alert")).toBeNull();
+  expect(altText.getAttribute("aria-invalid")).toBe("false");
+  expect(save).toHaveProperty("disabled", false);
+  fireEvent.click(save);
+  await waitFor(() => expect(queryByRole("dialog")).toBeNull());
+  expect(updateMediaAlt).toHaveBeenNthCalledWith(2, existingImage.id, limit);
+});
+
 it("blocks over-limit alt text before trimming and saves exactly 300 characters", async () => {
   const { altText, save, getByText, getByRole, queryByRole } = await openImageDetails();
   expect(save).toHaveProperty("disabled", true);
